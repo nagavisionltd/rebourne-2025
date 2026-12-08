@@ -2458,10 +2458,9 @@
             console.log("startGame() called"); // Debugging line
             if (gameStarted) return;
             gameStarted = true;
-            document.getElementById('titleScreen').style.display = 'none';
-            startScreenMusic.pause();
-            startScreenMusic.currentTime = 0;
 
+            // Keep the title art visible while the browser fetches the sprites,
+            // rather than dropping the player onto a black loading screen.
             // Preload all images
             preloadImages(allImagePaths)
                 .then(assets => {
@@ -2760,7 +2759,10 @@
                     cutsceneImages[1] = gameAssets['images/cutscene2.png'];
                     cutsceneImages[2] = gameAssets['images/cutscene3.png'];
 
-                    // Now that all images are loaded, proceed with game initialization
+                    // Now that all images are loaded, hide the title and begin.
+                    document.getElementById('titleScreen').style.display = 'none';
+                    startScreenMusic.pause();
+                    startScreenMusic.currentTime = 0;
                     startOpeningCutscene();
                     gameLoop(0);
                 })
