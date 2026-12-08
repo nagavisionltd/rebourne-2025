@@ -2336,6 +2336,9 @@
             // Phase 2 gets its own bar so the escalation reads instantly.
             drawHealthBar(name) {
                 ctx.save();
+                // The boss is drawn inside the world transform; lift the HUD
+                // back to screen space so it stays centred on the wide Spire.
+                if (isBuildingLevel()) ctx.translate(cameraX, level4CameraY);
                 ctx.fillStyle = '#333';
                 ctx.fillRect(canvas.width/2 - 120, 20, 240, 10);
                 ctx.fillStyle = this.phase === 2 ? '#ff2fd6' : '#ff0000';
@@ -2398,9 +2401,15 @@
                     ctx.fillRect(this.x - this.width/2, this.y - this.height, this.width, this.height);
                 }
 
-                if(this.isCharging) {
+                                if(this.isCharging) {
+                     // Screen-space warning stripe. The old world-space stripe
+                     // only covered x=0..1920 and vanished on the wide floor.
+                     ctx.save();
+                     if (isBuildingLevel()) ctx.translate(cameraX, level4CameraY);
+                     const stripeY = isBuildingLevel() ? this.y - level4CameraY - this.height : this.y - this.height;
                      ctx.fillStyle = 'rgba(255, 255, 0, ' + (this.phase === 2 ? 0.45 : 0.3) + ')';
-                     ctx.fillRect(0, this.y - this.height, canvas.width, this.height);
+                     ctx.fillRect(0, stripeY, canvas.width, this.height);
+                     ctx.restore();
                      if (this.phase === 2) {
                          // Dashed landing marker so the faster charge stays fair.
                          ctx.strokeStyle = 'rgba(255, 200, 40, 0.6)';
@@ -2410,9 +2419,11 @@
                          ctx.stroke();
                          ctx.setLineDash([]);
                      }
-                }
+                 }
 
                 if (this.phaseBanner > 0) {
+                    ctx.save();
+                    if (isBuildingLevel()) ctx.translate(cameraX, level4CameraY);
                     ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
                     ctx.fillRect(canvas.width / 2 - 280, canvas.height / 2 - 90, 560, 96);
                     ctx.fillStyle = '#ffcf4d';
@@ -2423,6 +2434,7 @@
                     ctx.font = 'bold 18px "Courier New", monospace';
                     ctx.fillText('HOSTILE TAKEOVER', canvas.width / 2, canvas.height / 2 - 10);
                     ctx.textAlign = 'left';
+                    ctx.restore();
                 }
 
                 ctx.restore();
@@ -2937,7 +2949,14 @@
         const LEVEL4_DOOR_X = 2720;
 
         // ---- Level 4, part 2: the Spire's floors, bottom to top ----
-        let level4CameraY = 530;
+        // The Spire is deliberately much larger than the old one-screen stack:
+        // 5,760px wide (3x), with 840px between floors (4x the old 210px rise).
+        const LEVEL4_FLOOR_HEIGHT = 840;
+        const LEVEL4_WORLD_WIDTH = 5760;
+        const LEVEL4_TOP_FLOOR_Y = 250;
+        const LEVEL4_BOTTOM_FLOOR_Y = 3610;
+        let level4CameraY = LEVEL4_BOTTOM_FLOOR_Y - 570;
+        let level4CameraMaxY = LEVEL4_BOTTOM_FLOOR_Y - 570;
         let level4BossSpawned = false;
         let level4FloorShown = 0;
         let level4Floors = [];
@@ -3086,41 +3105,58 @@
         function initLevel4Building() {
             stopAllMusic();
             currentLevel = 4; level4Part = 2;
-            worldWidth = canvas.width; cameraX = 0;
-            player.x = 520; player.y = 1090; player.vy = 0; player.grounded = true;
+            worldWidth = LEVEL4_WORLD_WIDTH; cameraX = 0;
+            player.x = 520; player.y = LEVEL4_BOTTOM_FLOOR_Y; player.vy = 0; player.grounded = true;
             player.facing = 1; player.state = 'idle';
             player.attackMode = 'melee';
             player.currentAnimation = 'idle'; player.currentFrame = 0; player.frameTimer = 0;
             player.attackCooldown = 0; player.invulnerable = 0;
             player.health = Math.max(40, player.health);
-            currentGroundLevel = 250; // top-floor reference used by the boss
+            currentGroundLevel = LEVEL4_TOP_FLOOR_Y; // top-floor reference used by the boss
             enemies = []; levelBoss = null; projectiles = []; npc = null;
             environmentObjects = []; pickups = []; particles = [];
 
+            // Bottom to top. Keeping the penthouse at y=250 lets the existing
+            // boss camera/health-bar logic stay stable while the lobby moves
+            // down four full 840px floors.
             level4Floors = [
-                { x: 80, y: 1090, w: 1760, floor: 1, label: 'LOBBY' },
-                { x: 420, y: 880, w: 1420, floor: 2, label: 'OPERATIONS' },
-                { x: 80, y: 670, w: 1440, floor: 3, label: 'R&D LAB' },
-                { x: 420, y: 460, w: 1420, floor: 4, label: 'EXECUTIVE SUITE' },
-                { x: 80, y: 250, w: 1760, floor: 5, label: 'PENTHOUSE' }
+                { x: 80, y: LEVEL4_BOTTOM_FLOOR_Y, w: 5600, floor: 1, label: 'LOBBY' },
+                { x: 260, y: 2770, w: 5360, floor: 2, label: 'OPERATIONS' },
+                { x: 80, y: 1930, w: 5600, floor: 3, label: 'R&D LAB' },
+                { x: 260, y: 1090, w: 5360, floor: 4, label: 'EXECUTIVE SUITE' },
+                { x: 80, y: LEVEL4_TOP_FLOOR_Y, w: 5600, floor: 5, label: 'PENTHOUSE' }
             ];
-            // One-way stair steps in the gaps between floors.
+
+            // Seven 120px one-way steps per rise. The 840px gap is four times
+            // the old 210px gap, while each step stays comfortably below Jack's
+            // ~252px jump height.
             const stairSets = [
-                [300, 1050], [300, 630], [1450, 840], [1500, 420]
+                [360, 3490, 180],   // lobby -> operations, climbing right
+                [4180, 2650, -180], // operations -> R&D, climbing left
+                [900, 1810, 180],   // R&D -> executive suite, climbing right
+                [4380, 970, -180]   // executive suite -> penthouse, climbing left
             ];
-            stairSets.forEach(([sx, sy]) => {
-                for (let i = 0; i < 5; i++) {
-                    level4Floors.push({ x: sx, y: sy - i * 40, w: 100, floor: 0, label: '' });
+            stairSets.forEach(([sx, sy, dx]) => {
+                for (let i = 0; i < 7; i++) {
+                    level4Floors.push({
+                        x: sx + i * dx,
+                        y: sy - i * 120,
+                        w: 220,
+                        floor: 0,
+                        label: ''
+                    });
                 }
             });
 
             // Stationary floor guards. Their AI is gated to their own floor.
             [
-                [1280, 880, 'agent'],
-                [760, 670, 'thug'],
-                [1480, 670, 'collector'],
-                [1250, 460, 'agent'],
-                [820, 460, 'heavy']
+                [2200, 2770, 'agent'],
+                [4400, 2770, 'collector'],
+                [1400, 1930, 'thug'],
+                [3400, 1930, 'agent'],
+                [5000, 1930, 'heavy'],
+                [1800, 1090, 'agent'],
+                [4200, 1090, 'heavy']
             ].forEach(([x, y, type]) => {
                 const guard = new Enemy(x, y, type);
                 guard.speed = 0;
@@ -3130,12 +3166,13 @@
             });
 
             pickups = [
-                new Pickup(980, 880, 'medkit'),
-                new Pickup(1350, 670, 'energy'),
-                new Pickup(680, 460, 'health_potion')
+                new Pickup(3200, 2770, 'medkit'),
+                new Pickup(2400, 1930, 'energy'),
+                new Pickup(3000, 1090, 'health_potion')
             ];
 
-            level4CameraY = 530;
+            level4CameraMaxY = LEVEL4_BOTTOM_FLOOR_Y - 570;
+            level4CameraY = level4CameraMaxY;
             level4BossSpawned = false;
             level4FloorShown = 1;
             showLevelBanner('FLOOR 1', 'LOBBY', 1900);
@@ -3289,8 +3326,10 @@
                 }
                 if (!level4BossSpawned && player.y <= 300) {
                     level4BossSpawned = true;
-                    currentGroundLevel = 250;
-                    levelBoss = new ExecutiveBoss(1260, 250);
+                    currentGroundLevel = LEVEL4_TOP_FLOOR_Y;
+                    // The penthouse is now 5,600px wide; the Executive waits at
+                    // the far end so the extra floor is a real approach arena.
+                    levelBoss = new ExecutiveBoss(4000, LEVEL4_TOP_FLOOR_Y);
                     showLevelBanner('TOP FLOOR', 'THE EXECUTIVE', 2400);
                     createParticles(levelBoss.x, 220, 'explosion', 26);
                 }
@@ -3751,8 +3790,8 @@
                 }
 
                 // Safety net if the player slips through the lobby.
-                if (player.y > 1235) {
-                    player.y = 1090;
+                if (player.y > LEVEL4_BOTTOM_FLOOR_Y + 200) {
+                    player.y = LEVEL4_BOTTOM_FLOOR_Y;
                     player.vy = 0;
                     player.grounded = true;
                 }
@@ -4118,7 +4157,7 @@
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
             ctx.save();
-            ctx.translate(0, -level4CameraY);
+            ctx.translate(-cameraX, -level4CameraY);
 
             // Distant city strips visible at the open sides of the cutaway.
             for (let i = 0; i < 22; i++) {
@@ -4133,11 +4172,23 @@
                 }
             }
 
-            // Tower shell.
+            // Tower shell now covers the whole 5,760px-wide, 3,360px climb.
+            const topFloor = level4Floors.find(f => f.floor === 5);
+            const bottomFloor = level4Floors.find(f => f.floor === 1);
+            const towerTop = topFloor.y - LEVEL4_FLOOR_HEIGHT - 140;
+            const towerBottom = bottomFloor.y + 260;
             ctx.fillStyle = '#090a12';
-            ctx.fillRect(40, -120, 1840, 1450);
+            ctx.fillRect(20, towerTop, LEVEL4_WORLD_WIDTH - 40, towerBottom - towerTop);
             ctx.fillStyle = 'rgba(25, 26, 46, 0.92)';
-            ctx.fillRect(60, -80, 1800, 1390);
+            ctx.fillRect(44, towerTop + 30, LEVEL4_WORLD_WIDTH - 88, towerBottom - towerTop - 60);
+
+            // Structural columns give the tall cutaway a sense of scale.
+            for (let sx = 120; sx < LEVEL4_WORLD_WIDTH - 100; sx += 460) {
+                ctx.fillStyle = 'rgba(10, 11, 20, 0.9)';
+                ctx.fillRect(sx, towerTop + 40, 12, towerBottom - towerTop - 80);
+                ctx.fillStyle = 'rgba(90, 210, 255, 0.08)';
+                ctx.fillRect(sx + 2, towerTop + 40, 2, towerBottom - towerTop - 80);
+            }
 
             const floorColors = ['#ff4d9d', '#4de1ff', '#9d7bff', '#ffb347', '#ffd34d'];
             const floors = level4Floors.filter(f => f.floor > 0);
@@ -4145,20 +4196,49 @@
             // Room back walls, one per occupied floor.
             floors.forEach(f => {
                 const idx = f.floor - 1;
-                const roomTop = f.y - 200;
+                const roomTop = f.y - LEVEL4_FLOOR_HEIGHT;
                 const wall = ctx.createLinearGradient(0, roomTop, 0, f.y);
                 wall.addColorStop(0, idx === 4 ? '#21172f' : '#111326');
                 wall.addColorStop(1, idx === 4 ? '#3a1d3a' : '#191a30');
                 ctx.fillStyle = wall;
-                ctx.fillRect(f.x, roomTop, f.w, 200);
+                ctx.fillRect(f.x, roomTop, f.w, LEVEL4_FLOOR_HEIGHT);
 
-                // Back window band with city glints.
-                ctx.fillStyle = 'rgba(8, 9, 18, 0.72)';
-                ctx.fillRect(f.x + 24, roomTop + 22, f.w - 48, 58);
-                for (let wx = f.x + 38; wx < f.x + f.w - 32; wx += 44) {
-                    ctx.fillStyle = ((wx / 44) | 0) % 3 ? 'rgba(255, 86, 170, 0.36)' : 'rgba(74, 220, 255, 0.32)';
-                    ctx.fillRect(wx, roomTop + 34, 18, 3);
-                    ctx.fillRect(wx + 6, roomTop + 48, 12, 3);
+                // Structural rhythm across the now 5,600px-wide rooms.
+                for (let px = f.x + 90; px < f.x + f.w - 60; px += 190) {
+                    ctx.fillStyle = 'rgba(80, 96, 130, 0.12)';
+                    ctx.fillRect(px, roomTop + 20, 3, LEVEL4_FLOOR_HEIGHT - 60);
+                }
+                for (let py = roomTop + 120; py < f.y - 100; py += 120) {
+                    ctx.fillStyle = 'rgba(80, 96, 130, 0.08)';
+                    ctx.fillRect(f.x + 24, py, f.w - 48, 2);
+                }
+
+                // Eye-level window band so the tall room reads at floor height,
+                // not just while Jack is jumping near the ceiling.
+                const lowerWindowY = f.y - 280;
+                ctx.fillStyle = 'rgba(7, 9, 18, 0.78)';
+                ctx.fillRect(f.x + 24, lowerWindowY, f.w - 48, 120);
+                for (let wx = f.x + 36; wx < f.x + f.w - 32; wx += 80) {
+                    ctx.fillStyle = ((wx / 80) | 0) % 2 ? 'rgba(255, 86, 170, 0.18)' : 'rgba(74, 220, 255, 0.16)';
+                    ctx.fillRect(wx, lowerWindowY + 22, 34, 4);
+                    ctx.fillRect(wx + 10, lowerWindowY + 46, 20, 3);
+                    ctx.fillRect(wx, lowerWindowY + 78, 28, 3);
+                }
+                for (let lx = f.x + 160; lx < f.x + f.w - 100; lx += 340) {
+                    ctx.fillStyle = 'rgba(255, 210, 140, 0.16)';
+                    ctx.fillRect(lx, f.y - 220, 34, 3);
+                }
+
+                // Three tall window bands replace the old single 58px strip.
+                for (let row = 0; row < 3; row++) {
+                    const wy = roomTop + 46 + row * 86;
+                    ctx.fillStyle = 'rgba(8, 9, 18, 0.72)';
+                    ctx.fillRect(f.x + 24, wy, f.w - 48, 52);
+                    for (let wx = f.x + 38; wx < f.x + f.w - 32; wx += 64) {
+                        ctx.fillStyle = ((wx / 64) | 0) % 3 ? 'rgba(255, 86, 170, 0.36)' : 'rgba(74, 220, 255, 0.32)';
+                        ctx.fillRect(wx, wy + 14, 22, 3);
+                        ctx.fillRect(wx + 8, wy + 30, 14, 3);
+                    }
                 }
 
                 // Warm light pools from the ceiling.
@@ -4168,34 +4248,38 @@
                 glow.addColorStop(0, 'rgba(255, 210, 140, 0.10)');
                 glow.addColorStop(1, 'rgba(255, 210, 140, 0)');
                 ctx.fillStyle = glow;
-                ctx.fillRect(f.x + 40, roomTop, f.w - 80, 190);
+                ctx.fillRect(f.x + 40, roomTop, f.w - 80, LEVEL4_FLOOR_HEIGHT - 10);
                 ctx.restore();
 
-                // Floor number + room name on the back wall.
+                // Floor number + room name near the slab, where the camera
+                // actually sits when Jack is standing on the floor.
                 ctx.fillStyle = floorColors[idx];
-                ctx.font = 'bold 18px "Courier New", monospace';
+                ctx.font = 'bold 28px "Courier New", monospace';
                 ctx.textAlign = 'left';
-                ctx.fillText('0' + f.floor, f.x + 32, roomTop + 118);
+                ctx.fillText('0' + f.floor, f.x + 32, f.y - 112);
                 ctx.fillStyle = 'rgba(255,255,255,0.82)';
-                ctx.font = 'bold 13px "Courier New", monospace';
-                ctx.fillText(f.label, f.x + 72, roomTop + 118);
+                ctx.font = 'bold 17px "Courier New", monospace';
+                ctx.fillText(f.label, f.x + 86, f.y - 112);
 
                 // Furniture silhouettes per floor.
                 if (f.floor === 1) {
-                    ctx.fillStyle = '#28233a'; ctx.fillRect(f.x + 430, f.y - 54, 300, 32);
-                    ctx.fillStyle = '#3c3150'; ctx.fillRect(f.x + 450, f.y - 84, 260, 30);
-                    ctx.fillStyle = '#ff4d9d'; ctx.fillRect(f.x + 470, f.y - 78, 50, 3);
+                    for (let bx = f.x + 430; bx < f.x + f.w - 240; bx += 760) {
+                        ctx.fillStyle = '#28233a'; ctx.fillRect(bx, f.y - 54, 300, 32);
+                        ctx.fillStyle = '#3c3150'; ctx.fillRect(bx + 20, f.y - 84, 260, 30);
+                        ctx.fillStyle = '#ff4d9d'; ctx.fillRect(bx + 40, f.y - 78, 50, 3);
+                        ctx.fillStyle = '#20203a'; ctx.fillRect(bx + 340, f.y - 40, 80, 18);
+                    }
                     ctx.fillStyle = '#244b33'; ctx.fillRect(f.x + 120, f.y - 70, 26, 70);
                     ctx.fillStyle = '#36b06a'; ctx.beginPath(); ctx.arc(f.x + 133, f.y - 90, 30, 0, Math.PI * 2); ctx.fill();
                 } else if (f.floor === 2) {
-                    for (let sx = f.x + 160; sx < f.x + 620; sx += 90) {
+                    for (let sx = f.x + 160; sx < f.x + f.w - 160; sx += 110) {
                         ctx.fillStyle = '#151a2c'; ctx.fillRect(sx, f.y - 92, 52, 92);
                         ctx.fillStyle = '#4de1ff'; ctx.fillRect(sx + 8, f.y - 80, 36, 3);
                         ctx.fillStyle = 'rgba(77,225,255,0.5)';
                         for (let sy = f.y - 68; sy < f.y - 20; sy += 14) ctx.fillRect(sx + 10, sy, 32, 2);
                     }
                 } else if (f.floor === 3) {
-                    for (let tx = f.x + 220; tx < f.x + 700; tx += 150) {
+                    for (let tx = f.x + 220; tx < f.x + f.w - 200; tx += 190) {
                         ctx.fillStyle = 'rgba(130, 90, 255, 0.16)';
                         ctx.fillRect(tx, f.y - 110, 54, 110);
                         ctx.strokeStyle = 'rgba(170, 130, 255, 0.7)';
@@ -4203,17 +4287,17 @@
                         ctx.fillStyle = 'rgba(210, 180, 255, 0.45)';
                         ctx.fillRect(tx + 6, f.y - 68, 42, 3);
                     }
-                    ctx.fillStyle = '#20203a'; ctx.fillRect(f.x + 900, f.y - 48, 240, 24);
-                    ctx.fillStyle = '#9d7bff'; ctx.fillRect(f.x + 920, f.y - 44, 80, 3);
                 } else if (f.floor === 4) {
-                    ctx.fillStyle = '#2b1b30'; ctx.fillRect(f.x + 320, f.y - 58, 500, 22);
-                    ctx.fillStyle = '#432a45'; ctx.fillRect(f.x + 340, f.y - 92, 460, 36);
-                    ctx.fillStyle = '#ffb347'; ctx.fillRect(f.x + 370, f.y - 86, 60, 3);
-                    for (let cx = f.x + 360; cx < f.x + 800; cx += 100) {
-                        ctx.fillStyle = '#1a1424'; ctx.fillRect(cx, f.y - 30, 44, 30);
+                    for (let bx = f.x + 320; bx < f.x + f.w - 300; bx += 880) {
+                        ctx.fillStyle = '#2b1b30'; ctx.fillRect(bx, f.y - 58, 500, 22);
+                        ctx.fillStyle = '#432a45'; ctx.fillRect(bx + 20, f.y - 92, 460, 36);
+                        ctx.fillStyle = '#ffb347'; ctx.fillRect(bx + 50, f.y - 86, 60, 3);
+                        for (let cx = bx + 40; cx < bx + 480; cx += 100) {
+                            ctx.fillStyle = '#1a1424'; ctx.fillRect(cx, f.y - 30, 44, 30);
+                        }
                     }
                     ctx.strokeStyle = 'rgba(255, 179, 71, 0.5)';
-                    ctx.strokeRect(f.x + 1020, f.y - 120, 120, 80);
+                    ctx.strokeRect(f.x + 1400, f.y - 120, 120, 80);
                 } else if (f.floor === 5) {
                     // Penthouse panorama and the Executive's desk.
                     ctx.fillStyle = 'rgba(7, 8, 18, 0.7)';
@@ -4226,6 +4310,8 @@
                     ctx.fillStyle = '#2b1830'; ctx.fillRect(f.x + 430, f.y - 54, 340, 30);
                     ctx.fillStyle = '#ffd34d'; ctx.fillRect(f.x + 450, f.y - 50, 80, 3);
                     ctx.fillStyle = '#0e0c16'; ctx.fillRect(f.x + 520, f.y - 86, 120, 34);
+                    ctx.fillStyle = '#2b1830'; ctx.fillRect(f.x + 3560, f.y - 54, 420, 30);
+                    ctx.fillStyle = '#ffd34d'; ctx.fillRect(f.x + 3580, f.y - 50, 90, 3);
                 }
             });
 
@@ -4241,46 +4327,60 @@
                 ctx.fillStyle = floorColors[idx];
                 ctx.fillRect(f.x - 8, f.y, f.w + 16, 3);
                 ctx.shadowBlur = 0;
-                // Support brackets under the slab.
-                for (let sx = f.x + 60; sx < f.x + f.w - 40; sx += 220) {
+                // Support brackets under the slab, scaled for the taller rooms.
+                for (let sx = f.x + 60; sx < f.x + f.w - 40; sx += 260) {
                     ctx.fillStyle = '#151725';
-                    ctx.fillRect(sx, f.y + 24, 10, 26);
+                    ctx.fillRect(sx, f.y + 24, 12, 112);
+                    ctx.fillStyle = 'rgba(90, 120, 160, 0.18)';
+                    ctx.fillRect(sx + 2, f.y + 28, 2, 100);
                 }
             });
 
-            // Stairs: visible one-way steps in the gaps.
-            level4Floors.filter(f => f.floor === 0).forEach(s => {
-                ctx.fillStyle = '#181a2a';
-                ctx.fillRect(s.x, s.y, s.w, 10);
-                ctx.fillStyle = 'rgba(100, 240, 255, 0.7)';
-                ctx.fillRect(s.x, s.y, s.w, 2);
-            });
+                            // Stairs: visible one-way steps in the gaps.
+                level4Floors.filter(f => f.floor === 0).forEach(s => {
+                    ctx.fillStyle = '#181a2a';
+                    ctx.fillRect(s.x, s.y, s.w, 16);
+                    ctx.fillStyle = 'rgba(100, 240, 255, 0.7)';
+                    ctx.fillRect(s.x, s.y, s.w, 3);
+                    ctx.fillStyle = 'rgba(100, 240, 255, 0.16)';
+                    ctx.fillRect(s.x + 8, s.y + 16, s.w - 16, 2);
+                });
 
-            // Vertical elevator shaft with a moving cab light.
+            // Vertical elevator shaft with a moving cab light, moved to the
+            // right edge of the enlarged 5,760px tower.
+            const shaftX = LEVEL4_WORLD_WIDTH - 260;
+            const shaftTop = towerTop + 180;
+            const shaftHeight = towerBottom - towerTop - 360;
             ctx.fillStyle = 'rgba(9, 10, 18, 0.92)';
-            ctx.fillRect(1660, 120, 120, 1040);
+            ctx.fillRect(shaftX, shaftTop, 120, shaftHeight);
             ctx.strokeStyle = 'rgba(255, 77, 157, 0.35)';
-            ctx.strokeRect(1660, 120, 120, 1040);
-            const cabY = 160 + ((Date.now() / 40) % 900);
+            ctx.strokeRect(shaftX, shaftTop, 120, shaftHeight);
+            const cabRange = Math.max(1, shaftHeight - 120);
+            const cabY = shaftTop + 20 + ((Date.now() / 40) % cabRange);
             ctx.fillStyle = 'rgba(255, 77, 157, 0.18)';
-            ctx.fillRect(1672, cabY, 96, 120);
+            ctx.fillRect(shaftX + 12, cabY, 96, 120);
             ctx.strokeStyle = 'rgba(255, 77, 157, 0.7)';
-            ctx.strokeRect(1672, cabY, 96, 120);
+            ctx.strokeRect(shaftX + 12, cabY, 96, 120);
             ctx.fillStyle = 'rgba(255, 211, 77, 0.8)';
-            ctx.fillRect(1682, cabY + 10, 30, 2);
-
-            // Tower signage above the penthouse.
-            ctx.textAlign = 'center';
-            ctx.fillStyle = '#ffd34d';
-            ctx.font = 'bold 26px "Courier New", monospace';
-            ctx.shadowBlur = 18; ctx.shadowColor = '#ff4d9d';
-            ctx.fillText('NEON SPIRE', canvas.width / 2, 34);
-            ctx.shadowBlur = 0;
-            ctx.fillStyle = 'rgba(255,255,255,0.5)';
-            ctx.font = 'bold 11px "Courier New", monospace';
-            ctx.fillText('EXECUTIVE PENTHOUSE · LEVEL 04', canvas.width / 2, 56);
+            ctx.fillRect(shaftX + 22, cabY + 10, 30, 2);
 
             ctx.restore();
+
+            // Screen-fixed tower signage stays readable at every camera height.
+            // Hide it during the boss so the centred health bar owns that space.
+            if (!levelBoss) {
+                ctx.save();
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#ffd34d';
+                ctx.font = 'bold 26px "Courier New", monospace';
+                ctx.shadowBlur = 18; ctx.shadowColor = '#ff4d9d';
+                ctx.fillText('NEON SPIRE', canvas.width / 2, 34);
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = 'rgba(255,255,255,0.5)';
+                ctx.font = 'bold 11px "Courier New", monospace';
+                ctx.fillText('EXECUTIVE PENTHOUSE · LEVEL 04', canvas.width / 2, 56);
+                ctx.restore();
+            }
         }
 
         function drawLevel4StreetExit() {
@@ -4336,10 +4436,13 @@
         }
 
         function getLevel4FloorIndex() {
-            if (player.y <= 300) return 5;
-            if (player.y <= 500) return 4;
-            if (player.y <= 720) return 3;
-            if (player.y <= 920) return 2;
+            // Use the live floor geometry rather than the old 210px thresholds.
+            const floors = level4Floors
+                .filter(f => f.floor > 0)
+                .sort((a, b) => b.floor - a.floor);
+            for (const f of floors) {
+                if (player.y <= f.y + LEVEL4_FLOOR_HEIGHT / 2) return f.floor;
+            }
             return 1;
         }
 
@@ -4595,9 +4698,10 @@
             if (currentLevel === 1 || currentLevel === 2 || isStreetLevel()) {
                 cameraX = Math.max(0, Math.min(worldWidth - canvas.width, player.x - canvas.width * 0.38));
             } else if (isBuildingLevel()) {
-                cameraX = 0;
-                worldWidth = canvas.width;
-                const targetY = Math.max(0, Math.min(530, player.y - 570));
+                // The Spire is now a two-axis world: follow Jack across the
+                // 5,760px floors as well as up the 3,360px tower.
+                cameraX = Math.max(0, Math.min(worldWidth - canvas.width, player.x - canvas.width * 0.38));
+                const targetY = Math.max(0, Math.min(level4CameraMaxY, player.y - 570));
                 level4CameraY += (targetY - level4CameraY) * 0.12;
             } else {
                 cameraX = 0;
@@ -4723,7 +4827,7 @@
                         }
                     }
                     
-                    if (hit || p.x < -100 || p.x > worldWidth + 100 || p.y > (isBuildingLevel() ? 1260 : 750)) projectiles.splice(pIndex, 1);
+                    if (hit || p.x < -100 || p.x > worldWidth + 100 || p.y > (isBuildingLevel() ? LEVEL4_BOTTOM_FLOOR_Y + 290 : 750)) projectiles.splice(pIndex, 1);
                 });
                 
                 environmentObjects.forEach(obj => {
@@ -4749,7 +4853,7 @@
                 
                 ctx.save();
                 if (isBuildingLevel()) {
-                    ctx.translate(0, -level4CameraY);
+                    ctx.translate(-cameraX, -level4CameraY);
                 } else {
                     ctx.translate(-cameraX, 0);
                 }
