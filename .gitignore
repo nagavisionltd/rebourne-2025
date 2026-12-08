@@ -30,6 +30,21 @@ adobe premiere pro auto-save/
 
 # Node modules (if any)
 node_modules/
+__pycache__/
+*.pyc
+
+# Local Python toolchain used to slice sprite sheets
+.tools/
+
+# Raw downloaded source sheets (game-ready frames live in assets/new_enemies)
+assets_source/
+
+# Game art lives under assets, so override the loose-image rule below
+!assets/new_enemies/
+!assets/new_enemies/**
+
+# Runtime compressed title art
+!images/start_screen_background.webp
 
 # IDE
 .vscode/
