@@ -57,6 +57,9 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 
+# Screenshots from tools/see.mjs (agent visual checks)
+.screenshots/
+
 # Logs
 *.log
 npm-debug.log*

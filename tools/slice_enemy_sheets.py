@@ -85,6 +85,110 @@ def trim(rgba, box):
     return crop.crop(bbox)
 
 
+def slice_police_hurt():
+    """Slice the police-officer recoil row for the mini bosses.
+
+    The new security frames are 175x313 and the source cells are not, so each
+    crop is fitted onto that canvas. Only the first two frames are the real
+    hit reaction; the rest of the row is guard/idle poses. The output lives
+    under assets/new_enemies so the art is not caught by the root *.png rule.
+    """
+    path = os.path.join(SRC_DIR, 'police_officer.jpg')
+    keyed = key_green(Image.open(path))
+    w, h = keyed.size
+    band = h // len(ANIMS)
+    out_dir = os.path.join(OUT_DIR, 'security', 'hurt')
+    os.makedirs(out_dir, exist_ok=True)
+    for i in range(2):
+        x0 = int(round(i * w / 6)) + 3
+        x1 = int(round((i + 1) * w / 6)) - 3
+        crop = trim(keyed, (x0, 3 * band, x1, 4 * band))
+        scale = min(175 / crop.width, 309 / crop.height)
+        nw, nh = int(crop.width * scale), int(crop.height * scale)
+        canvas = Image.new('RGBA', (175, 313), (0, 0, 0, 0))
+        canvas.alpha_composite(crop.resize((nw, nh), Image.LANCZOS), ((175 - nw) // 2, 309 - nh))
+        canvas.save(os.path.join(out_dir, f'frame_{i:03d}.png'))
+    print(f'police hurt: 2 frames -> {out_dir}')
+
+
+def slice_police_death():
+    """Slice the five-frame police death row for the mini bosses.
+
+    All five frames share one scale so the body actually gets shorter as it
+    falls; fitting each pose to the canvas would blow the lying frame up.
+    """
+    path = os.path.join(SRC_DIR, 'police_officer.jpg')
+    keyed = key_green(Image.open(path))
+    w, h = keyed.size
+    band = h // len(ANIMS)
+    out_dir = os.path.join(OUT_DIR, 'security', 'death')
+    os.makedirs(out_dir, exist_ok=True)
+
+    crops = []
+    for i in range(5):
+        x0 = int(round(i * w / 6)) + 3
+        x1 = int(round((i + 1) * w / 6)) - 3
+        crop = trim(keyed, (x0, 4 * band, x1, 5 * band))
+        if crop is not None:
+            crops.append(crop)
+
+    scale = min(175 / max(c.width for c in crops), 309 / max(c.height for c in crops))
+    for i, crop in enumerate(crops):
+        nw, nh = int(crop.width * scale), int(crop.height * scale)
+        canvas = Image.new('RGBA', (175, 313), (0, 0, 0, 0))
+        canvas.alpha_composite(crop.resize((nw, nh), Image.LANCZOS), ((175 - nw) // 2, 309 - nh))
+        canvas.save(os.path.join(out_dir, f'frame_{i:03d}.png'))
+    print(f'police death: {len(crops)} frames -> {out_dir}')
+
+
+def slice_mogul_death():
+    """The mogul death row is two lines: five falling poses, three lying poses.
+
+    The generic row slicer reads across both lines and interleaves the crops,
+    so this rebuilds the ordered six-frame sequence: fall 0-4 then the final
+    lying pose. It overwrites the folder produced by the generic pass.
+    """
+    path = os.path.join(SRC_DIR, 'corporate_mogul.jpg')
+    keyed = key_green(Image.open(path))
+    w, h = keyed.size
+    band = h // len(ANIMS)
+    y0 = 4 * band
+    px = keyed.load()
+    density = [sum(1 for x in range(w) if px[x, y][3] > 40) for y in range(y0, h)]
+    mid = len(density) // 2
+    gutter = min(range(mid - 30, mid + 30), key=lambda i: density[i])
+    split = y0 + gutter
+
+    frames = []
+    cell = w / 5
+    for j in range(5):
+        x0 = int(round(j * cell)) + 3
+        x1 = int(round((j + 1) * cell)) - 3
+        crop = trim(keyed, (x0, y0, x1, split))
+        if crop is not None:
+            frames.append(crop)
+
+    lying = []
+    for a, b in row_runs(keyed, split, h):
+        crop = trim(keyed, (a, split, b, h))
+        if crop is not None and crop.width > 60:
+            lying.append(crop)
+    if lying:
+        frames.append(lying[-1])
+
+    out_dir = os.path.join(OUT_DIR, 'corporate_mogul', 'death')
+    os.makedirs(out_dir, exist_ok=True)
+    for old in os.listdir(out_dir):
+        os.remove(os.path.join(out_dir, old))
+    max_w = max(f.width for f in frames) + 12
+    max_h = max(f.height for f in frames) + 12
+    for i, frame in enumerate(frames):
+        canvas = Image.new('RGBA', (max_w, max_h), (0, 0, 0, 0))
+        canvas.alpha_composite(frame, ((max_w - frame.width) // 2, max_h - frame.height - 4))
+        canvas.save(os.path.join(out_dir, f'frame_{i:02d}.png'))
+    print(f'corporate_mogul death: {len(frames)} ordered frames -> {out_dir}')
+
+
 def main():
     for name, (filename, counts) in SHEETS.items():
         path = os.path.join(SRC_DIR, filename)
@@ -126,6 +230,10 @@ def main():
                 canvas.alpha_composite(frame, ((max_w - frame.width) // 2, max_h - frame.height - 4))
                 canvas.save(os.path.join(anim_dir, f'frame_{idx:02d}.png'))
         print(f'{name}: anchor {max_w}x{max_h}, out {out_base}')
+
+    slice_police_hurt()
+    slice_police_death()
+    slice_mogul_death()
 
 
 if __name__ == '__main__':

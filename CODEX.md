@@ -100,6 +100,29 @@ Adapted from CODING_STANDARDS_2026.md and observed patterns:
 - No global variables; encapsulate in appropriate classes/objects
 - Separate concerns: rendering, input, physics, AI, UI, audio systems
 
+## Visual Verification (agent eyes)
+Every art, layout, or polish change must be looked at, not just measured.
+
+**How the agent sees:** `read_files` attaches PNG/JPEG images so they can be inspected visually. Two limits: files must live inside this project, and each must be under ~768 KB.
+
+**Tools:**
+- `node tools/see.mjs <name> --preset bike` — captures the game canvas to `.screenshots/<name>.jpg`. Presets: `title`, `play`, `bike`.
+- `--shot "label::<js>"` (repeatable) — several frames from one browser boot; the JS runs before each capture.
+- `--zoom x,y,w,h` — 1:1 crop in game-space pixels. Use this for sprite bugs; full-frame shots hide them.
+- `--image <path>` — re-encode any local image (sprite board, mockup) down to an attachable JPEG.
+- `--page` — capture a normal web page instead of the game canvas, e.g. the motion lab:
+  `node tools/see.mjs lab --page --url http://127.0.0.1:5180/ --vw 1440 --height 900 --wait-for "#engine"`.
+  The motion lab now owns 5180; 5173 may be another running project, so never assume the port is ours.
+- `--wait-for <selector>` — page mode waits for the app to mount before scrolling or capturing. Use it whenever the shot's JS touches app DOM.
+- `--scroll <px|selector>` — jump before the first shot, useful for long pages.
+- The dev server is started automatically if port 8124 is down. `tools/cdp.mjs` exports the shared harness (`openPage`, `evaluate`, `waitFor`, `screenshot`); reuse it instead of writing new CDP plumbing.
+
+**Rules:**
+- Capture to `.screenshots/` (gitignored), never `/tmp` — outside files cannot be read.
+- Verify art at 1:1 with `--zoom`; leftover keying artifacts are invisible at full-frame scale.
+- Page mode captures the viewport without a clip: CDP clips resolve in document coordinates, so a scrolled page + clip crops everything away and leaves sticky elements behind.
+- Report what the image shows. "Compiled" and "looks right" are not the same claim.
+
 ## Lessons Learned
 From SUMMARY.md, LEVEL5_UPDATES.md, and direct observations:
 
